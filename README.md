@@ -1,6 +1,6 @@
 # Mark Converter
 
-![](./assets/images/mark_converter_0_1.png)
+![](./assets/images/mark_converter_1_0.png)
 
 This is a simplified version of [Mark Editor](https://github.com/nobus-1967/mark_editor).
 
