@@ -8,8 +8,6 @@ import re
 import subprocess
 from pathlib import Path
 
-from markdown2html5_base import MarkdownToHTML
-
 from mark_converter.constants import (
     CACHE_DIR,
     CONFIG_DIR,
@@ -18,11 +16,8 @@ from mark_converter.constants import (
     THEME_FILE,
     THEMES,
 )
-
-_BLOCKQUOTE_RE = re.compile(r"^[ \t]*>+[ \t]?")
-_DEF_RE = re.compile(r"^\s*:\s+\S")
-_LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+\S")
-_FOOTNOTE_RE = re.compile(r"^\[\^?[^\]]+\]:\s")
+from mark_converter.markdown_to_html5 import MarkdownToHTML
+from mark_converter.markdown_to_txt import markdown_to_txt
 
 
 def _read_config() -> dict:
@@ -91,12 +86,25 @@ def get_converter() -> MarkdownToHTML:
 
 
 def md_to_html(text: str, *, page_layout: str = "portrait") -> str:
-    """Convert Markdown *text* to styled HTML5 using markdown2html5-base.
+    """Convert Markdown *text* to styled HTML5.
 
     ``page_layout`` is ``"portrait"`` (default) or ``"landscape"`` and selects
-    the matching print CSS; every document embeds its styles.
+    the matching print CSS; every document embeds its styles. Empty input
+    produces a styled blank page instead of an empty string.
     """
-    return get_converter().convert(text, page_layout=page_layout)
+    converter = get_converter()
+    html = converter.convert(text, page_layout=page_layout)
+    if html:
+        return html
+    return converter.empty_document(page_layout)
+
+
+def md_to_plain(text: str) -> str:
+    """Convert Markdown *text* to plain text.
+
+    This is a convenience wrapper around :func:`markdown_to_txt`.
+    """
+    return markdown_to_txt(text)
 
 
 def render_temp_html(
@@ -158,142 +166,196 @@ def md_to_pdf(
         html_path.unlink(missing_ok=True)
 
 
-def _separate_lists(text: str) -> str:
-    """Insert a blank line before ordered, unordered, todo and definition lists."""
-    out: list[str] = []
-    last: int | None = None
-    in_list = False
-    for line in text.split("\n"):
-        if not line.strip():
-            in_list = False
-            out.append(line)
-            continue
-        if _LIST_RE.match(line):
-            if not in_list and last is not None and out[last].strip():
-                out.append("")
-            in_list = True
-            out.append(line)
-            last = len(out) - 1
-            continue
-        if _DEF_RE.match(line):
-            if (
-                last is not None
-                and out[last].strip()
-                and not _LIST_RE.match(out[last])
-                and not _DEF_RE.match(out[last])
-                and not out[last].strip().startswith("```")
-                and (last == 0 or out[last - 1].strip())
-            ):
-                out.insert(last, "")
-                last += 1
-            in_list = True
-            out.append(line)
-            last = len(out) - 1
-            continue
-        in_list = False
-        out.append(line)
-        last = len(out) - 1
-    return "\n".join(out)
+TOC_BEGIN_MARKER = "[TOC: Begin]: #"
+TOC_END_MARKER = "[TOC: End]: #"
+TOC_HEADING_LABEL = "Table of Contents"
+
+_TOC_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+_TOC_ID_RE = re.compile(r"\s*\{#[^{}]*\}\s*$")
+_TOC_ID_TEXT_RE = re.compile(r"\{#([^{}]*)\}\s*$")
+_AUTO_ID_RE = re.compile(r"h\d+-\d+")
 
 
-def _strip_blockquotes(text: str) -> str:
-    """Remove ``>`` blockquote markers, keeping a blank line before each block."""
-    out: list[str] = []
-    in_quote = False
-    for line in text.split("\n"):
-        m = _BLOCKQUOTE_RE.match(line)
-        if m is not None:
-            if not in_quote and out and out[-1].strip():
-                out.append("")
-            in_quote = True
-            out.append(line[m.end() :])
-        else:
-            in_quote = False
-            out.append(line)
-    return "\n".join(out)
+def _find_toc_block(lines: list[str], fold_lead: bool = True) -> tuple[int, int] | None:
+    """Return the ``[begin, end]`` line indices of the TOC block in *lines*.
+
+    The block spans from the ``[TOC: Begin]: #`` marker to the ``[TOC: End]: #``
+    marker plus its separating ``***`` rule and one following blank line. When
+    *fold_lead* is set, one adjacent blank line before the marker is included
+    too. Returns None when no marker pair is found.
+    """
+    begin = next(
+        (i for i, ln in enumerate(lines) if ln.rstrip() == TOC_BEGIN_MARKER), None
+    )
+    if begin is None:
+        return None
+    if fold_lead and begin > 0 and not lines[begin - 1].strip():
+        begin -= 1
+    end = next(
+        (
+            i
+            for i in range(begin + 1, len(lines))
+            if lines[i].rstrip() == TOC_END_MARKER
+        ),
+        None,
+    )
+    if end is None:
+        return None
+    j = end + 1
+    if j < len(lines) and not lines[j].strip():
+        j += 1
+    if j < len(lines) and lines[j].strip() == "***":
+        end = j
+        j += 1
+        if j < len(lines) and not lines[j].strip():
+            end = j
+    return begin, end
 
 
-def _compact_footnotes(text: str) -> str:
-    """Drop blank lines that sit between consecutive footnote definitions."""
-    lines = text.split("\n")
-    out: list[str] = []
-    prev = ""
-    i = 0
-    n = len(lines)
-    while i < n:
-        line = lines[i]
-        if not line.strip():
-            j = i
-            while j < n and not lines[j].strip():
-                j += 1
-            between = (
-                _FOOTNOTE_RE.match(prev) and j < n and _FOOTNOTE_RE.match(lines[j])
-            )
-            if between:
-                i = j
-                continue
-        out.append(line)
-        if line.strip():
-            prev = line
-        i += 1
-    return "\n".join(out)
+def _process_headings(
+    lines: list[str],
+    refresh_auto: bool,
+    skip: tuple[int, int] | None = None,
+) -> tuple[list[tuple[int, str, str]], int | None]:
+    """Assign heading IDs in-place and return TOC entries and the H1 anchor.
 
-
-def _separate_code_blocks(text: str) -> str:
-    """Insert a blank line after each fenced code block that has content next."""
-    out: list[str] = []
+    Skips headings between *skip* (a ``(begin, end)`` line range, e.g. an
+    existing TOC block). Level 1 headings get no ID and are not listed; the
+    returned anchor is the line *after* the first Level 1 heading. Existing IDs
+    are kept (and reused in TOC links); auto IDs ``#hX-Y`` are renumbered when
+    *refresh_auto* is True.
+    """
+    counters: dict[int, int] = {}
+    entries: list[tuple[int, str, str]] = []
+    insert_idx: int | None = None
     in_fence = False
-    just_closed = False
-    for line in text.split("\n"):
-        if line.strip().startswith("```"):
-            out.append(line)
-            in_fence = not in_fence
-            just_closed = not in_fence
+    for i, line in enumerate(lines):
+        if skip is not None and skip[0] <= i <= skip[1]:
             continue
-        if just_closed and line.strip():
-            out.append("")
-        just_closed = False
-        out.append(line)
-    return "\n".join(out)
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = _TOC_HEADING_RE.match(line)
+        if not m:
+            continue
+        level = len(m.group(1))
+        if insert_idx is None and level == 1:
+            insert_idx = i + 1
+        if level < 2:
+            continue
+        counters[level] = counters.get(level, 0) + 1
+        title = _TOC_ID_RE.sub("", m.group(2)).strip()
+        existing = _TOC_ID_TEXT_RE.search(line)
+        if existing is not None:
+            hid = existing.group(1).strip() or f"h{level}"
+            if refresh_auto and _AUTO_ID_RE.fullmatch(hid):
+                hid = f"h{level}-{counters[level]}"
+                lines[i] = _TOC_ID_RE.sub("", line) + f" {{#{hid}}}"
+        else:
+            hid = f"h{level}-{counters[level]}"
+            lines[i] = line.rstrip() + f" {{#{hid}}}"
+        entries.append((level, title, hid))
+    return entries, insert_idx
 
 
-def md_to_plain(text: str) -> str:
-    """Strip Markdown syntax while preserving list, quote and table structure."""
-    text = _separate_code_blocks(text)
-    text = re.sub(r"^```[^\n]*\n?", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^#+\s?", "", text, flags=re.MULTILINE)
-    text = _separate_lists(text)
-    text = _strip_blockquotes(text)
-    text = re.sub(r"^:[ \t]+", "- ", text, flags=re.MULTILINE)
-    text = re.sub(r"^[ \t]*(\|[ \t]*)+$", "", text, flags=re.MULTILINE)
-    footer_rows: list[str] = []
+def _toc_block_text(
+    entries: list[tuple[int, str, str]], heading: str = TOC_HEADING_LABEL
+) -> str:
+    """Build the marked TOC block text (title, links, separator) for *entries*."""
+    lines = [TOC_BEGIN_MARKER, "", f"## {heading} {{#toc}}", ""]
+    for _, title, hid in entries:
+        lines.append(f"- [{title}](#{hid})")
+    lines.extend(["", TOC_END_MARKER, "", "***"])
+    return "\n".join(lines)
 
-    def _mask_footer(m: re.Match) -> str:
-        """Hide a ``| === |`` footer separator so ``=`` stripping skips it."""
-        footer_rows.append(m.group(0))
-        return f"\x00{len(footer_rows) - 1}\x00"
 
-    text = re.sub(
-        r"^[ \t]*\|[ \t]*([ \t]*=+[ \t]*\|)+$", _mask_footer, text, flags=re.MULTILINE
-    )
-    text = re.sub(
-        r"^[ \t]*\|[ \t]*([ \t]*:?-{3,}:?[ \t]*\|)+$",
-        lambda m: re.sub(r":?-{3,}:?", "---", m.group(0)),
-        text,
-        flags=re.MULTILINE,
-    )
-    text = re.sub(r"^---\s*$", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^:::+\s*$", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^\[.*?\]:\s*#\s*", "", text, flags=re.MULTILINE)
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\{#[^}]*\}", "", text)
-    text = re.sub(r"\{:[^}]*\}", "", text)
-    text = re.sub(r"\{([^|}]+)\|([^}]*)\}", r"\1(\2)", text)
-    text = re.sub(r"[*_~^`=]{1,2}", "", text)
-    text = re.sub(r"[ \t]+\n", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    text = _compact_footnotes(text)
-    for i, row in enumerate(footer_rows):
-        text = text.replace(f"\x00{i}\x00", row)
-    return text.strip() + "\n"
+def _insert_toc(
+    lines: list[str],
+    entries,
+    anchor: int | None,
+    heading: str | None = None,
+) -> list[str]:
+    """Insert the TOC block into *lines* after *anchor*, front matter or start.
+
+    The block owns its blank padding (one line before the marker and one line
+    after the ``***`` rule), so inserts and replacements are spacing-stable.
+    """
+    if not entries:
+        return lines
+    if anchor is None:
+        if lines and lines[0].strip() == "---":
+            closing = next(
+                (i for i in range(1, len(lines)) if lines[i].strip() == "---"), None
+            )
+            anchor = closing + 1 if closing is not None else len(lines)
+        else:
+            anchor = 0
+    block = _toc_block_text(entries, heading or TOC_HEADING_LABEL).split("\n")
+    if anchor == 0:
+        block.append("")
+        lines[anchor:anchor] = block
+        return lines
+    block = [""] + block + [""]
+    if anchor < len(lines) and not lines[anchor].strip():
+        lines[anchor : anchor + 1] = block
+    else:
+        lines[anchor:anchor] = block
+    return lines
+
+
+def remove_toc(text: str) -> str:
+    """Return *text* without the auto-generated table of contents block.
+
+    Heading IDs are left untouched.
+    """
+    lines = text.split("\n")
+    block = _find_toc_block(lines, fold_lead=False)
+    if block is None:
+        return text
+    begin, end = block
+    del lines[begin : end + 1]
+    return "\n".join(lines)
+
+
+def add_toc(text: str, heading: str | None = None) -> str:
+    """Return *text* with a table of contents inserted after an existing one is removed.
+
+    Level-2+ headings are assigned ``{#hX-Y}`` IDs (only when missing), and a
+    ``## <heading> {#toc}`` block with ``- [Text](#hX-Y)`` links is inserted
+    after the first Level 1 heading, else at the document start after any YAML
+    front matter. *heading* defaults to ``Table of Contents``. The block is
+    separated from the following text by ``***``.
+    """
+    lines = text.split("\n")
+    block = _find_toc_block(lines)
+    if block is not None:
+        del lines[block[0] : block[1] + 1]
+    entries, anchor = _process_headings(lines, refresh_auto=False)
+    return "\n".join(_insert_toc(lines, entries, anchor, heading))
+
+
+def regenerate_toc(text: str, heading: str | None = None) -> str:
+    """Return *text* with the TOC rebuilt and auto ``#hX-Y`` headings renumbered.
+
+    *heading* sets the ``## <heading> {#toc}`` title, defaulting to
+    ``Table of Contents``.
+    """
+    lines = text.split("\n")
+    block = _find_toc_block(lines)
+    if block is not None:
+        del lines[block[0] : block[1] + 1]
+    entries, anchor = _process_headings(lines, refresh_auto=True)
+    return "\n".join(_insert_toc(lines, entries, anchor, heading))
+
+
+def add_heading_ids(text: str) -> str:
+    """Return *text* with ``{#hX-Y}`` IDs added to level-2+ headings that lack one.
+
+    The TOC block (if present) and Level 1 headings are left untouched.
+    """
+    lines = text.split("\n")
+    skip = _find_toc_block(lines)
+    _process_headings(lines, refresh_auto=False, skip=skip)
+    return "\n".join(lines)

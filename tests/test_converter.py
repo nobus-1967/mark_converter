@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Mark Converter 0.1.1 (GTK4 / WebKitGTK)."""
+"""Tests for Mark Converter 1.0.0 (GTK4 / WebKitGTK)."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from mark_converter.helpers import (  # noqa: E402
     md_to_plain,
     render_temp_html,
 )
+from mark_converter.markdown_to_txt import markdown_to_txt  # noqa: E402
 from mark_converter.window import (  # noqa: E402
     MENU_SECTIONS,
     conversion_settings,
@@ -60,11 +61,11 @@ class TestAppMetadata(unittest.TestCase):
     """Check static application metadata."""
 
     def test_identity(self):
-        """Name, id, version and release describe Mark Converter 0.1.1."""
+        """Name, id, version and release describe Mark Converter 1.0.0."""
         self.assertEqual(APP_NAME, "Mark Converter")
         self.assertEqual(APP_ID, "com.github.mark_converter")
-        self.assertEqual(VERSION, "0.1.1")
-        self.assertEqual(RELEASE, "2026.11")
+        self.assertEqual(VERSION, "1.0.0")
+        self.assertEqual(RELEASE, "2026.12")
 
     def test_themes(self):
         """Light and dark themes are available, light is the default."""
@@ -136,7 +137,7 @@ class TestTempHtml(_IsolatedConfigMixin, unittest.TestCase):
 
 
 class TestConversion(unittest.TestCase):
-    """Verify markdown2html5-base conversion and the Convert... mapping."""
+    """Verify Markdown conversion and the Convert... mapping."""
 
     def test_html_conversion(self):
         """Markdown becomes a styled HTML5 document."""
@@ -153,8 +154,11 @@ class TestConversion(unittest.TestCase):
         self.assertNotEqual(portrait, landscape)
 
     def test_plain_conversion(self):
-        """Plain-text export strips heading and emphasis markers."""
-        self.assertEqual(md_to_plain("# Title\n\n**bold**"), "Title\n\nbold\n")
+        """Plain-text export uses Mark Editor TXT conversion rules."""
+        source = "# Title\n\n**bold**"
+        expected = "Title\n=====\n\nbold\n"
+        self.assertEqual(markdown_to_txt(source), expected)
+        self.assertEqual(md_to_plain(source), expected)
 
     def test_pdf_conversion(self):
         """PDF export prints through headless Chromium and removes its HTML."""
@@ -410,7 +414,8 @@ class TestViewerWindow(_GtkTestCase):
                     _FakeDialog(txt_out), None, ".txt", "portrait"
                 )
             self.assertEqual(
-                txt_out.read_text(encoding="utf-8"), "Article\n\nSome text.\n"
+                txt_out.read_text(encoding="utf-8"),
+                "Article\n=======\n\nSome text.\n",
             )
 
     def test_toggle_theme(self):
@@ -427,13 +432,13 @@ class TestViewerWindow(_GtkTestCase):
         )
 
     def test_about_version(self):
-        """The About dialog shows version 0.1.1 (2026.11)."""
+        """The About dialog shows version 1.0.0 (2026.12)."""
         from mark_converter.dialogs import AboutDialog
 
         dlg = AboutDialog(APP_NAME, VERSION, RELEASE)
         text = " ".join(self._labels(dlg))
         self.assertIn("Mark Converter", text)
-        self.assertIn("version 0.1.1 (2026.11)", text)
+        self.assertIn("version 1.0.0 (2026.12)", text)
 
 
 if __name__ == "__main__":

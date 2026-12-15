@@ -6,8 +6,8 @@ from pathlib import Path
 
 APP_NAME = "Mark Converter"
 APP_ID = "com.github.mark_converter"
-VERSION = "0.1.1"
-RELEASE = "2026.11"
+VERSION = "1.0.0"
+RELEASE = "2026.12"
 
 CONFIG_DIR = Path.home() / ".config" / "mark_converter"
 THEME_FILE = CONFIG_DIR / "theme.json"
