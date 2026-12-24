@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mark_converter.helpers import add_toc, md_to_plain
+from mark_converter.helpers import md_to_plain
 from mark_converter.markdown_to_txt import (
     CODE_80,
     QUOTE_INDENT,
@@ -280,7 +280,19 @@ class MarkdownToTxtRequirements(unittest.TestCase):
 
     def test_07b_actual_mark_converter_generated_toc_removed(self) -> None:
         """Remove a generated TOC, incl. generated ``***``."""
-        output = markdown_to_txt(add_toc("# Title\n\n## A\n\n### B\n\nBody"))
+        generated = (
+            "# Title\n\n"
+            "[TOC: Begin]: #\n\n"
+            "## Table of Contents {#toc}\n\n"
+            "- [A](#h2-1)\n"
+            "- [B](#h3-1)\n\n"
+            "[TOC: End]: #\n\n"
+            "***\n\n"
+            "## A {#h2-1}\n\n"
+            "### B {#h3-1}\n\n"
+            "Body"
+        )
+        output = markdown_to_txt(generated)
         self.assertNotIn("[TOC: Begin]: #", output)
         self.assertNotIn("[TOC: End]: #", output)
         self.assertNotIn("Table of Contents", output)

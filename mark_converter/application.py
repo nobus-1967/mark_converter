@@ -70,11 +70,12 @@ class MarkConverterApp(Gtk.Application):
             getattr(self._window, handler)()
 
     def _setup_actions(self) -> None:
-        """Create the five actions available in the hamburger menu."""
+        """Create the six actions available in the hamburger menu."""
         actions = {
             "open": "_on_open",
             "convert": "_on_convert",
             "toggle-theme": "_on_toggle_theme",
+            "configure-pdf-printer": "_on_configure_pdf_printer",
             "quit": "_on_quit",
             "about": "_on_about",
         }
@@ -84,11 +85,12 @@ class MarkConverterApp(Gtk.Application):
             )
 
     def _setup_shortcuts(self) -> None:
-        """Bind the four keyboard shortcuts kept from the editor."""
+        """Bind the five keyboard shortcuts available in the menu."""
         shortcuts = {
             "app.open": ["<Control>o"],
             "app.convert": ["<Control>e"],
             "app.toggle-theme": ["<Control><Alt>g"],
+            "app.configure-pdf-printer": ["<Control><Alt>p"],
             "app.quit": ["<Control>q"],
         }
         for action_name, accels in shortcuts.items():

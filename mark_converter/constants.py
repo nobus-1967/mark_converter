@@ -6,11 +6,12 @@ from pathlib import Path
 
 APP_NAME = "Mark Converter"
 APP_ID = "com.github.mark_converter"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 RELEASE = "2026.12"
 
 CONFIG_DIR = Path.home() / ".config" / "mark_converter"
-THEME_FILE = CONFIG_DIR / "theme.json"
+SETTINGS_FILE = CONFIG_DIR / "settings.json"
+LEGACY_THEME_FILE = CONFIG_DIR / "theme.json"
 
 CACHE_DIR = Path.home() / ".cache" / "mark_converter"
 TEMP_HTML = "Temp.html"
@@ -31,5 +32,6 @@ Markdown Viewer & Converter.
 
 Open a Markdown file with **Open...** (`Ctrl + O`) to render it as HTML5 here.
 Use **Convert...** (`Ctrl + E`) to export the current document to HTML5,
-plain text or PDF.
+plain text or PDF. Choose the PDF printer with **Configure PDF Printer...**
+(`Ctrl + Alt + P`).
 """

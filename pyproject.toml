@@ -4,14 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mark-converter"
-version = "1.0.0"
+version = "1.1.0"
 description = "Markdown Viewer & Converter built with GTK4 and libadwaita"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 dependencies = [
   "PyGObject>=3.50",
-  "chromium",
 ]
 
 [project.scripts]
