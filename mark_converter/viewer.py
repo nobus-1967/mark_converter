@@ -19,7 +19,7 @@ from mark_converter.helpers import render_temp_html
 class MarkdownViewer(Gtk.Box):
     """A WebKit view backed by a temporary HTML5 file.
 
-    Markdown is converted with the bundled Mark Editor converter and written to a
+    Markdown is converted with the bundled Markdown converter and written to a
     temporary file before loading, so relative image links from the source document keep
     working. The temp file is replaced on every render and removed on close.
     """

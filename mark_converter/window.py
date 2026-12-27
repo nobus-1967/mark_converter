@@ -2,7 +2,7 @@
 
 A minimal viewer: a header bar with the hamburger menu and a WebKit view that
 renders Markdown as HTML5. There is deliberately no menu bar and no editor.
-Document lifecycle and Convert... follow Mark Editor 1.1.0.
+Document lifecycle and Convert... follow Mark Editor and Mark Office.
 """
 
 from __future__ import annotations
@@ -11,10 +11,9 @@ from pathlib import Path
 
 import gi
 
-gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Gio, GLib, Gtk
 
 from mark_converter.constants import APP_NAME, CONVERT_FORMATS, RELEASE, VERSION
 from mark_converter.dialogs import (
@@ -25,16 +24,19 @@ from mark_converter.dialogs import (
 )
 from mark_converter.helpers import (
     THEMES,
+    apply_color_scheme,
     load_theme,
     md_to_html,
     md_to_plain,
     save_theme,
 )
 from mark_converter.pdf_printer import (
+    CONFIGURE_HINT,
+    detect_pdf_printers,
     find_pdf_printer,
+    first_installed_pdf_printer,
     load_pdf_printer,
     md_to_pdf,
-    pdf_printer_candidates,
     pdf_printer_install_hint,
     pdf_printer_title,
     resolve_pdf_printer,
@@ -254,68 +256,54 @@ class MarkConverterWindow(Gtk.ApplicationWindow):
         name = name.lower()
         if name not in THEMES:
             return
-        settings = Gtk.Settings.get_default()
-        settings.set_property("gtk-application-prefer-dark-theme", name == "dark")
+        apply_color_scheme(name)
         self._theme_mode = name
         save_theme(name)
 
     def _on_configure_pdf_printer(self) -> None:
-        """Open the interactive three-toggle PDF printer selector."""
-        dialog = PDFPrinterDialog(load_pdf_printer(), self._on_pdf_printer_selected)
+        """Open the PDF printer selector and apply auto-selection rules."""
+        detected = detect_pdf_printers()
+        configured = load_pdf_printer()
+        first = first_installed_pdf_printer(detected)
+
+        if first is None:
+            show_message(
+                self,
+                "Configure PDF Printer",
+                "No PDF printer is available. Install CEF PDF Printer "
+                "(recommended: <https://github.com/nobus-1967/cef-pdf-printer>), "
+                "Chromium, or Google Chrome, then configure it via "
+                f"{CONFIGURE_HINT}.",
+                "warning",
+            )
+            return
+
+        if configured is None:
+            save_pdf_printer(*first)
+            configured = first[0]
+
+        dialog = PDFPrinterDialog(configured, detected, self._save_selected_pdf_printer)
+        if configured and not detected.get(configured):
+            dialog._current = configured
+            dialog.set_selected(first[0])
         self._pdf_printer_dialog = dialog
         dialog.connect("closed", lambda _: setattr(self, "_pdf_printer_dialog", None))
         dialog.present(self)
 
-    def _on_pdf_printer_selected(self, key: str) -> bool:
-        """Detect and save the selected PDF printer, or offer alternatives."""
+    def _save_selected_pdf_printer(self, key: str) -> bool:
+        """Save a selected installed printer, or warn without changing settings."""
         command = find_pdf_printer(key)
-        if command:
-            save_pdf_printer(key, command)
+        if not command:
             show_message(
                 self,
                 "Configure PDF Printer",
-                f"{pdf_printer_title(key)} is configured ({command}).",
+                f"{pdf_printer_title(key)} is not installed. "
+                f"{pdf_printer_install_hint(key)}",
+                "warning",
             )
-            return True
-
-        title = pdf_printer_title(key)
-        candidates = ", ".join(pdf_printer_candidates(key))
-        alert = Adw.AlertDialog()
-        alert.set_heading(f"{title} not found")
-        alert.set_body(
-            f"None of these executables were found: {candidates}.\n\n"
-            f"{pdf_printer_install_hint(key)}"
-        )
-        alert.add_response("install", "How to Install")
-        alert.add_response("choose", "Choose Another")
-        alert.add_response("cancel", "Cancel")
-        alert.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
-        alert.connect(
-            "response",
-            lambda _a, response, k=key: self._on_missing_pdf_printer_response(
-                response, k
-            ),
-        )
-        alert.present(self)
-        return False
-
-    def _on_missing_pdf_printer_response(self, response: str, key: str) -> None:
-        """Handle the missing-printer alert (install hint / choose another / cancel)."""
-        dialog = getattr(self, "_pdf_printer_dialog", None)
-        if response == "install":
-            show_message(
-                self,
-                f"Install {pdf_printer_title(key)}",
-                pdf_printer_install_hint(key),
-            )
-            if dialog is not None:
-                dialog.refresh()
-                dialog.present(self)
-        elif response == "choose":
-            if dialog is not None:
-                dialog.present(self)
-        elif response == "cancel" and dialog is not None:
-            dialog.close()
+            return False
+        save_pdf_printer(key, command)
+        return True
 
     def _on_about(self) -> None:
         """Show the About dialog with the current version and release."""

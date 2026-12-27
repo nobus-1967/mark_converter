@@ -13,7 +13,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gio, Gtk
 
 from mark_converter.constants import APP_ID
-from mark_converter.helpers import load_theme
+from mark_converter.helpers import apply_color_scheme, load_theme
 
 
 class MarkConverterApp(Gtk.Application):
@@ -37,10 +37,7 @@ class MarkConverterApp(Gtk.Application):
 
     def _on_activate(self, app) -> None:
         """Apply the saved theme and present the viewer window."""
-        settings = Gtk.Settings.get_default()
-        settings.set_property(
-            "gtk-application-prefer-dark-theme", load_theme() == "dark"
-        )
+        apply_color_scheme(load_theme())
 
         from mark_converter.window import MarkConverterWindow
 

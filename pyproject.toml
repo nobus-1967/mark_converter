@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mark-converter"
-version = "1.1.0"
+version = "1.1.1"
 description = "Markdown Viewer & Converter built with GTK4 and libadwaita"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,19 +29,19 @@ extend-exclude = ["venv", "AppDir"]
 
 [tool.ruff.lint]
 select = [
-    "E",    # pycodestyle errors
-    "W",    # pycodestyle warnings
-    "F",    # pyflakes
-    "I",    # isort
-    "UP",   # pyupgrade
-    "B",    # flake8-bugbear
-    "SIM",  # flake8-simplify
-    "D",    # pydocstyle (docstrings)
+    "E",
+    "W",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "D",
 ]
 ignore = [
-    "BLE001",  # intentional: robust config-file handling
-    "S110",    # intentional: silent best-effort reads/writes
-    "E402",    # required GTK idiom: gi.require_version() precedes imports
+    "BLE001",
+    "S110",
+    "E402",
 ]
 
 [tool.ruff.lint.per-file-ignores]

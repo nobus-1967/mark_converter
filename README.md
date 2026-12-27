@@ -2,11 +2,11 @@
 
 ![](./assets/images/mark_converter_1_0.png)
 
-This is a simplified version of [Mark Editor](https://github.com/nobus-1967/mark_editor).
+This is a simplified version of [Mark Editor](https://github.com/nobus-1967/mark_editor) and [Mark Office](https://github.com/nobus-1967/mark_office).
 
 Mark Converter is **not an editor**: it opens a Markdown file, converts it to styled HTML5 using Mark Editor's bundled conversion logic, and shows the result immediately in a WebKitGTK window. The window has no menu bar — only a hamburger menu with six commands.
 
-`Mark Converter` version **1.1.0 (2026.12)** adds configurable PDF printers (`CEF PDF Printer`, `Chromium`, `Google Chrome`), stores all settings in `settings.json`, and uses corrected document CSS.
+`Mark Converter` version **1.1.1 (2026.12)** updates PDF printer configuration and plain-text export to match Mark Office behavior.
 
 ## Functions
 
@@ -15,7 +15,7 @@ Mark Converter is **not an editor**: it opens a Markdown file, converts it to st
 - export the current document to HTML5, plain text or PDF (portrait/landscape) using the configured PDF printer;
 - configure the PDF printer via `Configure PDF Printer...` (`Ctrl + Alt + P`);
 - toggle light/dark theme instantly and persist the choice in `settings.json`;
-- show `About` with version `1.1.0 (2026.12)`;
+- show `About` with the application version;
 - clean up the temporary HTML file when the window closes.
 
 ## Commands
@@ -33,7 +33,7 @@ All commands live in the hamburger menu (no menu bar).
 
 ### Convert...
 
-The export formats are based on Mark Editor 1.1.0:
+The export formats are based on Mark Editor 1.1.1:
 
 1. `HTML5 file (.html)` — use the built-in `markdown_to_html5` converter derived from [markdown2html5-base](https://github.com/nobus-1967/markdown2html5-base);
 2. `Plain text file (.txt)` — strip Markdown syntax using the built-in `markdown_to_txt` module;
@@ -44,27 +44,26 @@ PDF export writes a temporary styled HTML5 file named after the source document 
 
 ## PDF printer configuration
 
-Open `Configure PDF Printer...` (`Ctrl + Alt + P`) in the hamburger menu and select one of three toggles: `CEF PDF Printer` (recommended), `Chromium`, or `Google Chrome`. Mark Converter detects an installed executable across common distribution-specific names and saves the choice in `~/.config/mark_converter/settings.json` as `pdf_printer` and `pdf_printer_command` (the detected executable name). Command presets for portrait/landscape are built into `mark_converter/pdf_printer.py`; the configured command name is substituted at export time. If the selected program is missing, the dialog offers installation guidance or a choice of another printer.
+Open `Configure PDF Printer...` (`Ctrl + Alt + P`) in the hamburger menu and select one of three toggles: `CEF PDF Printer` (recommended), `Chromium`, or `Google Chrome`. Mark Converter detects installed executables across common distribution-specific names and shows their status in the dialog. Not-installed printers are disabled. Use **Save** to persist the selected printer, or **Cancel** to leave settings unchanged. If a configured printer is missing, the first installed printer is preselected but saved only when you press Save. The choice is stored in `~/.config/mark_converter/settings.json` as `pdf_printer` and `pdf_printer_command`; command presets for portrait/landscape are built into `mark_converter/pdf_printer.py`.
 
 For the recommended backend, install [`cef-pdf-printer`](https://github.com/nobus-1967/cef-pdf-printer) (`sudo make install` installs `/usr/local/bin/cef-pdf-printer` and `man cef-pdf-printer`). For Chromium / Google Chrome, headless `--print-to-pdf` is used without header/footer: `chromium --headless --no-pdf-header-footer --print-to-pdf=<output.pdf> <input.html>`. If no printer is configured or installed, `Convert...` to PDF suggests installing one and configuring it via `Menu -> Configure PDF Printer...`.
 
 ## Project structure
 
-```
-mark_converter/
-  __init__.py        # Package marker
-  main.py            # Entry point
-  application.py     # Gtk.Application: actions and keyboard shortcuts
-  window.py          # Menu-only window, open/load and Convert... logic
-  viewer.py          # WebKitGTK view backed by a temporary HTML5 file
-  dialogs.py         # Format choice, PDF printer, About and message dialogs
-  pdf_printer.py     # PDF printer selection, executable detection, HTML→PDF export
-  constants.py       # Application metadata and cache/config paths
-  helpers.py         # Settings, temp HTML and Markdown conversion helpers
-  markdown_to_html5.py # Markdown-to-HTML5 converter (Mark Editor logic)
-  markdown_to_html5_document.css # HTML5 document styles
-  markdown_to_txt.py # Markdown-to-plain-text conversion (Mark Editor logic)
-```
+| File | Purpose |
+| :--- | :--- |
+| `mark_converter/__init__.py` | Package marker |
+| `mark_converter/main.py` | Entry point |
+| `mark_converter/application.py` | `Gtk.Application`: actions and keyboard shortcuts |
+| `mark_converter/window.py` | Menu-only window, open/load and Convert... logic |
+| `mark_converter/viewer.py` | WebKitGTK view backed by a temporary HTML5 file |
+| `mark_converter/dialogs.py` | Format choice, PDF printer, About and message dialogs |
+| `mark_converter/pdf_printer.py` | PDF printer selection, executable detection, HTML→PDF export |
+| `mark_converter/constants.py` | Application metadata and cache/config paths |
+| `mark_converter/helpers.py` | Settings, temp HTML and Markdown conversion helpers |
+| `mark_converter/markdown_to_html5.py` | Markdown-to-HTML5 converter (Mark Editor logic) |
+| `mark_converter/markdown_to_html5_document.css` | HTML5 document styles |
+| `mark_converter/markdown_to_txt.py` | Markdown-to-plain-text conversion (Mark Editor logic) |
 
 ## Configuration and temporary files
 
@@ -101,7 +100,7 @@ python3 -m mark_converter.main document.md
 python3 -m build --outdir dist
 ```
 
-Produces `dist/mark_converter-1.1.0-py3-none-any.whl` and `dist/mark_converter-1.1.0.tar.gz`.
+Produces `dist/mark_converter-1.1.1-py3-none-any.whl` and `dist/mark_converter-1.1.1.tar.gz`.
 
 ## Building AppImage
 
@@ -109,7 +108,7 @@ Produces `dist/mark_converter-1.1.0-py3-none-any.whl` and `dist/mark_converter-1
 python3 build_appimage.py
 ```
 
-Output: `MarkConverter-1.1.0-x86_64.AppImage`
+Output: `MarkConverter-1.1.1-x86_64.AppImage`
 
 ## Tests
 

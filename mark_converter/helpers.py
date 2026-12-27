@@ -50,6 +50,24 @@ def save_theme(name: str) -> None:
     _write_config(mode=name)
 
 
+def apply_color_scheme(name: str) -> None:
+    """Apply the ``light`` or ``dark`` GTK color scheme without deprecation warnings."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    settings = Gtk.Settings.get_default()
+    scheme = getattr(Gtk, "InterfaceColorScheme", None)
+    if scheme is not None and settings.find_property("gtk-interface-color-scheme"):
+        settings.set_property(
+            "gtk-interface-color-scheme",
+            scheme.DARK if name == "dark" else scheme.LIGHT,
+        )
+    elif settings.find_property("gtk-application-prefer-dark-theme") is not None:
+        settings.set_property("gtk-application-prefer-dark-theme", name == "dark")
+
+
 def ensure_cache_dir() -> Path:
     """Create and return the Mark Converter cache directory."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)

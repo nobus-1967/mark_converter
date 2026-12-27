@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Mark Converter 1.1.0 (GTK4 / WebKitGTK)."""
+"""Tests for Mark Converter 1.1.1 (GTK4 / WebKitGTK)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,9 @@ from mark_converter.markdown_to_txt import markdown_to_txt  # noqa: E402
 from mark_converter.pdf_printer import (  # noqa: E402
     PDF_PRINTER_CHOICES,
     _pdf_html_path,
+    detect_pdf_printers,
     find_pdf_printer,
+    first_installed_pdf_printer,
     load_pdf_printer,
     load_pdf_printer_command,
     md_to_pdf,
@@ -86,10 +88,10 @@ class TestAppMetadata(unittest.TestCase):
     """Check static application metadata."""
 
     def test_identity(self):
-        """Name, id, version and release describe Mark Converter 1.1.0."""
+        """Name, id, version and release describe Mark Converter 1.1.1."""
         self.assertEqual(APP_NAME, "Mark Converter")
         self.assertEqual(APP_ID, "com.github.mark_converter")
-        self.assertEqual(VERSION, "1.1.0")
+        self.assertEqual(VERSION, "1.1.1")
         self.assertEqual(RELEASE, "2026.12")
 
     def test_themes(self):
@@ -199,7 +201,7 @@ class TestConversion(unittest.TestCase):
         self.assertNotEqual(portrait, landscape)
 
     def test_plain_conversion(self):
-        """Plain-text export uses Mark Editor TXT conversion rules."""
+        """Plain-text export uses Mark Editor 1.1.1 TXT conversion rules."""
         source = "# Title\n\n**bold**"
         expected = "Title\n=====\n\nbold\n"
         self.assertEqual(markdown_to_txt(source), expected)
@@ -353,6 +355,46 @@ class TestPDFPrinterConfig(_IsolatedConfigMixin, unittest.TestCase):
                 resolve_pdf_printer("chromium")
             with self.assertRaisesRegex(RuntimeError, "cef-pdf-printer"):
                 resolve_pdf_printer("cef-pdf-printer")
+
+    def test_resolve_repairs_stale_command_when_printer_still_installed(self):
+        """A stale saved command name is repaired by detecting an installed name."""
+        save_pdf_printer("chromium", "chromium-old-missing")
+        with (
+            mock.patch("mark_converter.pdf_printer._is_executable", return_value=False),
+            mock.patch(
+                "mark_converter.pdf_printer.find_pdf_printer",
+                return_value="chromium-browser",
+            ),
+        ):
+            self.assertEqual(resolve_pdf_printer(), ("chromium", "chromium-browser"))
+        self.assertEqual(load_pdf_printer_command(), "chromium-browser")
+
+    def test_resolve_errors_when_saved_printer_was_removed(self):
+        """A configured printer that is no longer installed gives an action hint."""
+        save_pdf_printer("chromium", "chromium")
+        with (
+            mock.patch("mark_converter.pdf_printer._is_executable", return_value=False),
+            mock.patch(
+                "mark_converter.pdf_printer.find_pdf_printer", return_value=None
+            ),
+            self.assertRaisesRegex(RuntimeError, "Menu -> Configure PDF Printer"),
+        ):
+            resolve_pdf_printer()
+
+    def test_detect_and_first_installed(self):
+        """Detection returns all keys and picks first installed in menu order."""
+        with mock.patch(
+            "mark_converter.pdf_printer.find_pdf_printer",
+            side_effect=lambda key: "/usr/bin/chromium" if key == "chromium" else None,
+        ):
+            detected = detect_pdf_printers()
+            self.assertEqual(
+                list(detected), ["cef-pdf-printer", "chromium", "google-chrome"]
+            )
+            self.assertEqual(
+                first_installed_pdf_printer(detected),
+                ("chromium", "/usr/bin/chromium"),
+            )
 
     def test_resolve_pdf_printer_returns_executable(self):
         """A configured and installed printer resolves to its executable."""
@@ -530,6 +572,18 @@ class TestPDFConversion(_IsolatedConfigMixin, unittest.TestCase):
                 printer="chromium",
             )
         self.assertFalse(self.html.exists())
+
+    def test_md_to_pdf_errors_for_removed_configured_printer(self):
+        """Bad/stale configured printer produces an actionable export error."""
+        save_pdf_printer("chromium", "chromium-missing")
+        with (
+            mock.patch("mark_converter.pdf_printer._is_executable", return_value=False),
+            mock.patch(
+                "mark_converter.pdf_printer.find_pdf_printer", return_value=None
+            ),
+            self.assertRaisesRegex(RuntimeError, "Menu -> Configure PDF Printer"),
+        ):
+            md_to_pdf("# Hello", str(self.output))
 
     def test_md_to_pdf_uses_fallback_temp_name(self):
         """A colliding HTML export is preserved; PDF uses ~~name.html instead."""
@@ -765,43 +819,190 @@ class TestViewerWindow(_GtkTestCase):
         self.assertEqual(load_theme(), "light")
         self.window._on_toggle_theme()
         self.assertEqual(load_theme(), "dark")
-        self.assertTrue(
-            Gtk.Settings.get_default().get_property("gtk-application-prefer-dark-theme")
-        )
+        settings = Gtk.Settings.get_default()
+        scheme = getattr(Gtk, "InterfaceColorScheme", None)
+        if scheme is not None and settings.find_property("gtk-interface-color-scheme"):
+            self.assertEqual(
+                settings.get_property("gtk-interface-color-scheme"), scheme.DARK
+            )
+        else:
+            self.assertTrue(settings.get_property("gtk-application-prefer-dark-theme"))
 
-    def test_configure_pdf_printer_dialog_saves_installed_choice(self):
-        """The three toggles detect and persist the selected installed printer."""
+    def test_configure_pdf_printer_auto_selects_first_installed(self):
+        """With no saved printer, the first installed option is auto-selected/saved."""
         with (
             mock.patch("mark_converter.window.load_pdf_printer", return_value=None),
             mock.patch(
-                "mark_converter.window.find_pdf_printer",
-                return_value="cef-pdf-printer",
+                "mark_converter.window.detect_pdf_printers",
+                return_value={
+                    "cef-pdf-printer": None,
+                    "chromium": "/usr/bin/chromium",
+                    "google-chrome": "/usr/bin/google-chrome-stable",
+                },
             ),
             mock.patch("mark_converter.window.save_pdf_printer") as save,
-            mock.patch("mark_converter.window.show_message"),
+            mock.patch("mark_converter.window.show_message") as show,
         ):
             self.window._on_configure_pdf_printer()
+            save.assert_called_once_with("chromium", "/usr/bin/chromium")
+            show.assert_not_called()
             dialog = self.window._pdf_printer_dialog
             self.assertIsNotNone(dialog)
             self.assertEqual(
                 list(dialog._toggles), [key for key, _ in PDF_PRINTER_CHOICES]
             )
-            dialog._on_toggle(dialog._toggles["cef-pdf-printer"], "cef-pdf-printer")
-            save.assert_called_once_with("cef-pdf-printer", "cef-pdf-printer")
+            self.assertFalse(dialog._toggles["cef-pdf-printer"].get_sensitive())
+            self.assertTrue(dialog._toggles["chromium"].get_sensitive())
+            self.assertTrue(dialog._toggles["google-chrome"].get_sensitive())
+            self.assertTrue(dialog._toggles["chromium"].get_active())
             dialog.close()
 
-    def test_configure_pdf_printer_missing_offers_install_or_another(self):
-        """A missing binary offers installation guidance or another printer."""
+    def test_configure_pdf_printer_no_installed_printers_warns(self):
+        """When no printer is available, a warning is shown and nothing is saved."""
         with (
-            mock.patch("mark_converter.window.find_pdf_printer", return_value=None),
-            mock.patch("mark_converter.window.Adw.AlertDialog") as alert_cls,
+            mock.patch("mark_converter.window.load_pdf_printer", return_value=None),
+            mock.patch(
+                "mark_converter.window.detect_pdf_printers",
+                return_value={
+                    "cef-pdf-printer": None,
+                    "chromium": None,
+                    "google-chrome": None,
+                },
+            ),
+            mock.patch("mark_converter.window.save_pdf_printer") as save,
+            mock.patch("mark_converter.window.show_message") as show,
         ):
-            accepted = self.window._on_pdf_printer_selected("cef-pdf-printer")
-            self.assertFalse(accepted)
-            alert = alert_cls.return_value
-            alert.set_heading.assert_called_once_with("CEF PDF Printer not found")
-            responses = [call.args[0] for call in alert.add_response.call_args_list]
-            self.assertEqual(responses, ["install", "choose", "cancel"])
+            self.window._on_configure_pdf_printer()
+            self.assertIsNone(getattr(self.window, "_pdf_printer_dialog", None))
+            save.assert_not_called()
+            show.assert_called_once()
+            self.assertEqual(show.call_args.args[1], "Configure PDF Printer")
+            self.assertIn("No PDF printer is available", show.call_args.args[2])
+
+    def test_configure_pdf_printer_save_only_installed_choice(self):
+        """Save persists an installed choice; unavailable choices cannot be saved."""
+        from mark_converter.dialogs import PDFPrinterDialog
+
+        detected = {
+            "cef-pdf-printer": "/usr/bin/cef-pdf-printer",
+            "chromium": None,
+            "google-chrome": "/usr/bin/google-chrome-stable",
+        }
+        with (
+            mock.patch(
+                "mark_converter.window.load_pdf_printer",
+                return_value="cef-pdf-printer",
+            ),
+            mock.patch(
+                "mark_converter.window.detect_pdf_printers", return_value=detected
+            ),
+            mock.patch(
+                "mark_converter.window.find_pdf_printer",
+                side_effect=lambda key: detected.get(key),
+            ),
+            mock.patch("mark_converter.window.save_pdf_printer") as save,
+            mock.patch("mark_converter.window.show_message") as show,
+        ):
+            self.window._on_configure_pdf_printer()
+            save.assert_not_called()
+            dialog = self.window._pdf_printer_dialog
+            self.assertIsNotNone(dialog)
+            self.assertFalse(dialog._toggles["chromium"].get_sensitive())
+            dialog._selected = "google-chrome"
+            dialog._toggles["google-chrome"].set_active(True)
+            save.assert_not_called()
+            dialog._on_save_clicked(None)
+            save.assert_called_once_with(
+                "google-chrome", "/usr/bin/google-chrome-stable"
+            )
+            show.assert_not_called()
+
+            save.reset_mock()
+            show.reset_mock()
+            dialog2 = PDFPrinterDialog(
+                "cef-pdf-printer", detected, self.window._save_selected_pdf_printer
+            )
+            self.window._pdf_printer_dialog = dialog2
+            dialog2._selected = "chromium"
+            with mock.patch.object(dialog2, "close"):
+                dialog2._on_save_clicked(None)
+            save.assert_not_called()
+            show.assert_called_once()
+            self.assertIn("not installed", show.call_args.args[2])
+
+        with (
+            mock.patch(
+                "mark_converter.window.load_pdf_printer",
+                return_value="cef-pdf-printer",
+            ),
+            mock.patch(
+                "mark_converter.window.detect_pdf_printers", return_value=detected
+            ),
+            mock.patch("mark_converter.window.save_pdf_printer") as save,
+        ):
+            self.window._on_configure_pdf_printer()
+            dialog = self.window._pdf_printer_dialog
+            self.assertIsNotNone(dialog)
+            dialog._selected = "google-chrome"
+            dialog._toggles["google-chrome"].set_active(True)
+            dialog.close()
+            save.assert_not_called()
+
+    def test_configure_pdf_printer_stale_config_requires_save(self):
+        """Stale configured printer is not auto-replaced; Save confirms replacement."""
+        detected = {
+            "cef-pdf-printer": None,
+            "chromium": "/usr/bin/chromium",
+            "google-chrome": None,
+        }
+        with (
+            mock.patch(
+                "mark_converter.window.load_pdf_printer",
+                return_value="cef-pdf-printer",
+            ),
+            mock.patch(
+                "mark_converter.window.detect_pdf_printers", return_value=detected
+            ),
+            mock.patch(
+                "mark_converter.window.find_pdf_printer",
+                side_effect=lambda key: detected.get(key),
+            ),
+            mock.patch("mark_converter.window.save_pdf_printer") as save,
+            mock.patch("mark_converter.window.show_message") as show,
+        ):
+            self.window._on_configure_pdf_printer()
+            save.assert_not_called()
+            show.assert_not_called()
+            dialog = self.window._pdf_printer_dialog
+            self.assertIsNotNone(dialog)
+            self.assertFalse(dialog._toggles["cef-pdf-printer"].get_sensitive())
+            self.assertTrue(dialog._toggles["chromium"].get_sensitive())
+            self.assertTrue(dialog._toggles["chromium"].get_active())
+            dialog._on_save_clicked(None)
+            save.assert_called_once_with("chromium", "/usr/bin/chromium")
+
+    def test_configure_pdf_printer_invalid_saved_value_autoselects(self):
+        """Invalid saved printer value is treated as missing and auto-repaired."""
+        with (
+            mock.patch("mark_converter.window.load_pdf_printer", return_value=None),
+            mock.patch(
+                "mark_converter.window.detect_pdf_printers",
+                return_value={
+                    "cef-pdf-printer": "/usr/bin/cef-pdf-printer",
+                    "chromium": None,
+                    "google-chrome": None,
+                },
+            ),
+            mock.patch("mark_converter.window.save_pdf_printer") as save,
+            mock.patch("mark_converter.window.show_message") as show,
+        ):
+            self.window._on_configure_pdf_printer()
+            save.assert_called_once_with("cef-pdf-printer", "/usr/bin/cef-pdf-printer")
+            show.assert_not_called()
+            dialog = self.window._pdf_printer_dialog
+            self.assertIsNotNone(dialog)
+            self.assertTrue(dialog._toggles["cef-pdf-printer"].get_active())
+            dialog.close()
 
     def test_convert_pdf_without_printer_shows_configuration_hint(self):
         """Converting to PDF with no configured printer never opens a save dialog."""
@@ -817,13 +1018,13 @@ class TestViewerWindow(_GtkTestCase):
             self.assertIn("Menu -> Configure PDF Printer...", show.call_args.args[2])
 
     def test_about_version(self):
-        """The About dialog shows version 1.1.0 (2026.12)."""
+        """The About dialog shows version 1.1.1 (2026.12)."""
         from mark_converter.dialogs import AboutDialog
 
         dlg = AboutDialog(APP_NAME, VERSION, RELEASE)
         text = " ".join(self._labels(dlg))
         self.assertIn("Mark Converter", text)
-        self.assertIn("version 1.1.0 (2026.12)", text)
+        self.assertIn("version 1.1.1 (2026.12)", text)
 
 
 if __name__ == "__main__":
